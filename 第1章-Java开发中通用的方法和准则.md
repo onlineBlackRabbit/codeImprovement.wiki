@@ -21,3 +21,23 @@ public class Client {
 输出结果：i的两倍是：2
 
 注意：字母"l"作为长整型标志时务必大写。
+
+建议2：莫让常量蜕变成变量
+```
+package com.company;
+
+import java.util.Random;
+
+public class Client {
+    public static void main(String[] args) {
+        System.out.println("常量会变哦：" + Const.RAND_CONST);
+    }
+}
+
+/*接口常量*/
+interface Const {
+    // 这还是常量吗？
+    public static final int RAND_CONST = new Random().nextInt();
+}
+```
+注意：务必让常量的值在运行期间保持不变。
