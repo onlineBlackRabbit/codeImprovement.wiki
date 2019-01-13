@@ -1,4 +1,4 @@
-# 建议1：不要在常量河变量中出现易混淆的字母
+# 建议1：不要在常量和变量中出现易混淆的字母
 
 * 包名：全小写。
 * 类名：首字母全大写。
@@ -206,3 +206,286 @@ count++是一个表达式，是有返回值的，它的返回值就是count自�
         return temp;
     }
 ```
+
+# 建议8：不要让旧语法困扰你
+```
+package com.company;
+
+/**
+ * 不用让旧语法困扰你
+ */
+public class Client {
+
+    public static void main(String[] args) {
+        //数据定义及初始化
+        int fee = 200;
+        //其他业务处理
+        saveDefault:
+        save(fee);
+        //其他业务处理
+    }
+
+    static void saveDefault() {
+    }
+
+    static void save(int fee) {
+    }
+}
+```
+注意：goto语法。
+
+# 建议9：少用静态导入
+从java5开始引入了静态导入语法，目的是为了减少字符输入量，提高代码的可阅读性。
+```
+package com.company.section1;
+
+/**
+ * 建议9：少用静态导入
+ */
+public class MathUtils {
+    //计算圆面积
+    public static double calCircleArea(double r) {
+        return Math.PI * r * r;
+    }
+
+    //计算球面积
+    public static double calBallArea(double r) {
+        return 4 * Math.PI * r * r;
+    }
+}
+```
+使用静态导入后的程序如下：
+```
+package com.company.section2;
+
+import static java.lang.Math.PI;
+
+;
+
+/**
+ * 静态导入
+ */
+public class MathUtils {
+    //计算圆面积
+    public static double calCircleArea(double r) {
+        return PI * r * r;
+    }
+
+    //计算球面积
+    public static double calBallArea(double r) {
+        return 4 * PI * r * r;
+    }
+}
+```
+静态导入的作用是把Math类中的PI常量引入到本类中。
+
+如果在一个类中有多个静态导入语句时，若还使用了*通配符，简直是恶梦，看一段例子：
+```
+package com.company.section3;
+
+import java.text.NumberFormat;
+
+import static java.lang.Double.parseDouble;
+import static java.lang.Integer.parseInt;
+import static java.lang.Math.PI;
+import static java.text.NumberFormat.getInstance;
+
+public class Client {
+    //输入半径和精度要求，计算面积
+    public static void main(String[] args) {
+        double s = PI * parseDouble(args[0]);
+        NumberFormat nf = getInstance();
+        nf.setMaximumFractionDigits(parseInt(args[1]));
+        formatMessage(nf.format(s));
+    }
+
+    //格式化消息输出
+    public static void formatMessage(String s) {
+        System.out.println("圆面积是：" + s);
+    }
+}
+```
+对于静态导入，一定要遵循两个规则：
+* 不使用*通配符，除非是导入静态常量类（只包含常量的类或接口）。
+* 方法名是具有明确、清晰表象意义的工具类。
+
+来看看JUnit4中使用的静态导入的例子：
+```
+package com.company.section3;
+
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+/*
+ * 具有明确表象意义的方法
+ */
+public class DaoTest {
+    @Test
+    public void testInsert() {
+        //断言
+        assertEquals("foo", "foo");
+        assertFalse(Boolean.FALSE);
+    }
+}
+
+class Base {
+    public Object doSomething(String str) {
+        return null;
+    }
+}
+
+class Sub extends Base {
+    @Override
+    public String doSomething(String str) {
+        return null;
+    }
+}
+```
+
+# 建议10：不要在本类中覆盖静态导入的变量和方法
+```
+package com.company;
+
+/**
+ * 建议10：不用在本类中覆盖静态导入的变量和方法
+ */
+public class Client {
+
+    //常量名与静态导入的PI相同
+    public final static String PI = "祖冲之";
+
+    //方法名与静态导入的相同
+    public static int abs(int abs) {
+        return 0;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("PI=" + PI);
+        System.out.println("abs(100)=" + abs(-100));
+    }
+}
+```
+结果：
+PI=祖冲之
+abs(100)=0
+
+注意： 编译器“最短路径”原则：如果能够在本类中查找到的变量、常量、方法，就不会到其他包或父类、接口中查找，以确保本类中的属性、方法优先。因此，如果要变更一个被静态导入的方法，最好的办法是在原始类中重构，而不是在本类中覆盖。
+
+# 建议11：养成良好习惯，显示声明UID
+来看一个简单的序列化类：
+```
+package com.company;
+
+import java.io.Serializable;
+
+public class Person implements Serializable {
+
+    private static final long serialVersionUID = 3424643650528555799L;
+
+    private String name;
+    private int age;
+
+
+    public int getAge() {
+        return age;
+    }
+
+    public void setAge(int age) {
+        this.age = age;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    protected void test() {
+
+    }
+
+}
+```
+定义一个消息的生产者，代码如下：
+```
+package com.company;
+
+/**
+ * 消息的生产者，也就是序列化类
+ */
+public class Producer {
+    public static void main(String[] args) throws Exception {
+        Person person = new Person();
+        person.setName("混世魔王");
+        //序列化，保存到磁盘上
+        SerializationUtils.writeObject(person);
+    }
+}
+```
+引入一个工具类，作用是对一个类进行序列化和反序列化，并存储到硬盘上（模拟网络传输），其代码如下：
+```
+package com.company;
+
+import java.io.*;
+
+/**
+ * 序列化工具
+ */
+public class SerializationUtils {
+    private static String FILE_NAME = "c:/obj.bin";
+
+    // 序列化
+    public static void writeObject(Serializable s) {
+        try {
+            ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(FILE_NAME));
+            oos.writeObject(s);
+            oos.close();
+        } catch (Exception e) {
+            //异常处理
+        }
+    }
+
+    public static Object readObject() {
+        Object obj = null;
+        // 反序列化化
+        try {
+            ObjectInput input = new ObjectInputStream(new FileInputStream(FILE_NAME));
+            obj = input.readObject();
+            input.close();
+        } catch (Exception e) {
+            //异常处理
+        }
+        return obj;
+    }
+
+}
+```
+发送到消费者，并进行反序列化，生成实例对象，代码如下：
+```
+package com.company;
+
+/**
+ * 养成良好习惯，显式声明UID
+ */
+
+public class Consumer {
+
+    public static void main(String[] args) throws Exception {
+        // 反序列化化
+        Person p = (Person) SerializationUtils.readObject();
+        System.out.println("name=" + p.getName());
+    }
+}
+```
+
+JVM是根据什么来判断一个类版本的呢？
+通过SerialVersionUID，也叫流标识符（Stream Unique Identifier），既类的版本定义的，可以显示声明也可以隐世声明。显示声明格式如下：
+```
+private static final long serialVersionUID = 3424643650528555799L;
+```
+生成的依据是通过包名、类名、继承关系、非私有的方法和属性，以及参数、返回值等诸多因子计算得出的，极度复杂，基本上计算出来的这个值是唯一的。
+
+注意：显示声明serialVersionUID可以避免对象不一致，但尽量不要以这种方式向JVM“撒谎”。
