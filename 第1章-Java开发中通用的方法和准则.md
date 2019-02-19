@@ -489,3 +489,383 @@ private static final long serialVersionUID = 3424643650528555799L;
 生成的依据是通过包名、类名、继承关系、非私有的方法和属性，以及参数、返回值等诸多因子计算得出的，极度复杂，基本上计算出来的这个值是唯一的。
 
 注意：显示声明serialVersionUID可以避免对象不一致，但尽量不要以这种方式向JVM“撒谎”。
+
+# 建议12：避免用序列化类在构造函数中为不变量赋值
+序列化的规则：如果final属性是一个直接量，在反序列化时就会重新计算。
+反序列化规则：反序列化时构造函数不会执行。
+```
+package com.company;
+
+import java.io.Serializable;
+
+public class Person implements Serializable{	
+	private static final long serialVersionUID = 91282334L;
+	//不变量初始不赋值
+	public  final String name;
+	//构造函数为不变量赋值
+	public Person(){
+		name="德天使";
+	}
+}
+
+package com.company;
+
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.ObjectInput;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+
+/**
+ * 序列化工具
+ */
+public class SerializationUtils {
+	private static String FILE_NAME = "c:/obj.bin";
+
+	// 序列化
+	public static void writeObject(Serializable s) {
+		try {
+			ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(FILE_NAME));
+			oos.writeObject(s);
+			oos.close();
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
+	
+	public static Object readObject(){
+		Object obj=null;
+		// 反序列化化
+		try {
+			ObjectInput input = new ObjectInputStream(new FileInputStream(FILE_NAME));
+			obj = input.readObject();
+			input.close();
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+		return obj;
+	}
+
+}
+
+package com.company;
+
+public class Serialize {
+	public static void main(String[] args) {
+		//序列化以作持久保存
+		SerializationUtils.writeObject(new Person());
+	}
+}
+
+package com.company;
+
+/**
+ * 
+ * 序列化类避免在构造函数中为不变量赋值
+ *
+ */
+public class Deserialize {
+	public static void main(String[] args) {
+		//反序列化
+		Person p = (Person)SerializationUtils.readObject();
+		
+		System.out.println(p.name);
+	}
+}
+```
+注意：在序列化类中，不使用构造函数为final变量赋值。
+
+# 建议13：避免为final变量复杂赋值
+为final变量赋值还有一种方式：通过方法赋值，即直接在声明时通过方法返回值赋值。
+```
+package com.company;
+
+import java.io.Serializable;
+
+public class Person implements Serializable{	
+	private static final long serialVersionUID = 91282334L;
+	//通过方法返回值为final变量赋值
+	public  final String name=initName();	
+	//初始化方法名
+	public String initName(){
+		return "德天使";
+	}
+}
+```
+保存到磁盘上（或网络传输）的对象文件包括两部分：
+（1）类描述信息
+包括包路径、继承关系、访问权限、变量描述、方法签名、返回值，以及变量的关联类信息。要注意的一点时，它并不是class文件的翻版，它不记录方法、构造函数、static变量等的具体实现。之所以类描述会被保存，很简单，时因为能去也能回嘛，这保证反序列化的健壮运行。
+（2）非瞬态（transient关键字）和非静态（static关键字）的实例变量值
+注意，这里的值如果时一个基本类型，好说，就是一个简单值保存下来；如果时复杂对象，也简单，连该对象和关联类信息一起保存，并且持续递归下去（关联类也必须实现Serializable接口，否则会出现序列化异常），也就是说递归到最后，其实还是基本数据类型的保存。
+
+总结，反序列化时final变量在以下情况下不会被重新赋值：
+* 通过构造函数为final变量赋值
+* 通过方法返回值为final变量赋值
+* final修饰的属性不是基本类型
+
+# 建议14：使用反序列化类的私有方法巧妙解决部分属性持久化问题
+序列化独有机制：序列化回调。
+Java调用ObjectOutputStream类把一个对象转换成流数据时，会通过反射检查被序列化的类是否有writeObject方法，并且检查其是否符合私有、无返回值的特性。若有，则会委托该方法进行对象序列化，若没有，则由ObjectOutputStream按照默认规则继续序列化。同样，在从流数据恢复成实例对象时，也会检查是否有一个私有的readObject方法，如果有，则会通过该方法读取属性值。此处有几个关键但要说明：
+（1）out.defaultWriteObject()
+告知JVM按照默认的规则写入对象，惯例的写法是写在第一句里。
+（2）in.defaultReadObject()
+告知JVM按照默认规则读入对象，惯例的写法也是写在第一句里。
+（3）out.writeXX和in.readXX
+分别是写入和读出相应的值，类似一个队列，先进先出，如果此处有复杂的数据逻辑，建议按封装Collection对象处理。
+```
+package com.company.section2;
+
+import java.io.IOException;
+import java.io.Serializable;
+
+public class Person implements Serializable{
+	private static final long serialVersionUID =60407L;
+	//姓名
+	private String name;
+	//薪水
+	private transient Salary salary;
+	
+	public Person(String _name,Salary _salary){
+		name=_name;
+		salary=_salary;
+	}
+	
+	public String getName() {
+		return name;
+	}
+	public void setName(String name) {
+		this.name = name;
+	}
+	public Salary getSalary() {
+		return salary;
+	}
+	public void setSalary(Salary salary) {
+		this.salary = salary;
+	}
+	
+	//序列化时的handler
+	private void writeObject(java.io.ObjectOutputStream out) throws IOException {
+		out.defaultWriteObject();
+		out.writeInt(salary.getBasePay());
+	}
+	//反序列化时的hanlder
+	private void readObject(java.io.ObjectInputStream in) throws IOException,ClassNotFoundException {
+		in.defaultReadObject();
+		salary = new Salary(in.readInt(),0);
+	}
+	
+	
+}
+```
+
+# 建议15：break万万不可忘
+
+# 建议16：易变业务使用脚本语言编写
+```
+package com.company;
+
+import java.io.FileReader;
+import java.util.Scanner;
+
+import javax.script.Bindings;
+import javax.script.Invocable;
+import javax.script.ScriptContext;
+import javax.script.ScriptEngine;
+import javax.script.ScriptEngineManager;
+/**
+ * 
+ * 使用内置的脚本语言
+ *
+ */
+public class Client {
+	public static void main(String[] args) throws Exception {		
+		//获得一个javascript的执行引擎
+		ScriptEngine engine=new ScriptEngineManager().getEngineByName("javascript");
+		//建立上下文变量
+		Bindings bind=engine.createBindings();
+		bind.put("factor", 1);
+		//绑定上下文，作用域是当前引擎范围 
+		engine.setBindings(bind,ScriptContext.ENGINE_SCOPE);
+		Scanner input = new Scanner(System.in);
+		while(input.hasNextInt()){
+			int first = input.nextInt();
+			int sec = input.nextInt();
+			System.out.println("输入参数是："+first+","+sec);
+			//执行js代码
+			engine.eval(new FileReader("c:/model.js"));
+			//是否可调用方法
+			if(engine instanceof Invocable){	
+				Invocable in=(Invocable)engine;
+				//执行js中的函数
+				Double result = (Double)in.invokeFunction("formula",first,sec);
+				System.out.println("运算结果："+result.intValue());
+			}
+		}	
+	}
+}
+
+function formula(var1,var2){
+    return var1 + var2 - factor;
+}
+```
+
+# 建议17：慎用动态编译
+```
+package com.company;
+
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+
+/**
+ * 
+ * 慎用动态编译
+ *
+ */
+
+public class Client {
+	public static void main(String[] args) throws Exception {
+		//Java源代码
+		String sourceStr = "public class Hello{	public String sayHello(String name){return \"Hello,\" + name + \"!\";}}";
+		//类名及文件名
+		String clsName = "Hello";
+		//方法名
+		String methodName = "sayHello";
+		//当前编译器
+		JavaCompiler cmp = ToolProvider.getSystemJavaCompiler();
+		//Java标准文件管理器
+		StandardJavaFileManager fm = cmp.getStandardFileManager(null,null,null);
+		//Java文件对象
+		JavaFileObject jfo = new StringJFO(clsName,sourceStr);
+		//编译参数，类似与javac <options>中的options
+		List<String> optionsList = new ArrayList<String>();
+		//编译文件的存放地方，注意：此处是为Eclipse工具特设的
+		optionsList.addAll(Arrays.asList("-d","./bin"));
+		//要编译的单元
+		List<JavaFileObject> jfos = Arrays.asList(jfo);
+		//设置编译环境
+		JavaCompiler.CompilationTask task = cmp.getTask(null, fm, null, optionsList,null,jfos);		
+		//编译成功
+		if(task.call()){
+			//生成对象
+			Object obj = Class.forName(clsName).newInstance();
+			Class<? extends Object> cls = obj.getClass();
+			//调用sayHello方法
+			Method m = cls.getMethod(methodName, String.class);
+			String str = (String) m.invoke(obj, "Dynamic Compilation");
+			System.out.println(str);
+		}
+	}
+}
+
+//文本中的Java对象
+class StringJFO extends SimpleJavaFileObject{
+	//源代码
+	private String content = "";
+	//遵循Java规范的类名及文件
+	public StringJFO(String _javaFileName,String _content){
+		super(_createStringJavaObjectUri(_javaFileName),Kind.SOURCE);
+		content = _content;
+	}
+	
+	//产生一个uri资源路径
+	private static URI _createStringJavaObjectUri(String name){
+		//注意此处没有设置包名
+		return URI.create("String:///" + name + Kind.SOURCE.extension);
+	}
+	
+	//文本文件代码
+	@Override
+	public CharSequence getCharContent(boolean ignoreEncodingErrors)
+			throws IOException {
+		return content;
+	}	
+}
+```
+在使用动态编译时，需要注意以下几点：
+（1）在框架中谨慎使用
+（2）不要在要求高性能的项目中使用
+（3）动态编译要考虑安全问题
+（4）记录动态编译过程
+
+# 建议18：避免instanceof非预期结果
+instanceof操作符的左右操作数必须有继承或实现关系，否则编译会失败。
+```
+package com.company;
+
+import java.util.Date;
+
+/**
+ * 避免instanceof非预期结果
+ */
+@SuppressWarnings("all")
+public class Client {	
+	public static void main(String[] args) {
+		//String对象是否是Object的实例
+		boolean b1 = "Sting" instanceof Object;
+		//String对象是否是String的实例
+		boolean b2 = new String() instanceof String;
+		//Object对象是否是String的实例
+		boolean b3 = new Object() instanceof String;
+		//拆箱类型是否是装箱类型的实例
+	//	boolean b4 = 'A' instanceof Character;
+		//空对象是否是String的实例
+		boolean b5 = null instanceof String;
+		//类型转换后的空对象是否是String的实例
+		boolean b6 = (String)null instanceof String;
+		//Date对象是否是String的实例
+	//	boolean b7 = new Date() instanceof String;
+		//在泛型类中判断String对象是否是Date的实例
+		boolean b8 = new GenericClass<String>().isDateInstance("");
+		
+
+	}
+}
+
+class GenericClass<T>{
+	//判断是否是Date类型
+	public boolean isDateInstance(T t){
+		return t instanceof Date;
+	}
+}
+
+```
+
+# 建议19：断言绝对不是鸡肋
+在什么情况下使用assert呢？一句话：按照正常执行逻辑不可能到达的代码区域可以放置assert。具体分为三种情况：
+（1）在私有方法中放置assert作为输入参数的校验
+（2）流程控制中不可能达到的区域
+（3）建立程序探针
+```
+package com.company.section3;
+
+
+public class Client {
+	
+	public static void main(String[] args) {
+		
+	}
+	
+	public void doSomething(){
+		int i = 7;
+		while(i >7){
+			/*业务处理*/
+		}
+		assert false:"到达这里就表示错误";
+	}
+	
+}
+```
+
+# 建议20：不要只替换一个类
+注意：发布应用系统时禁止使用类文件替换方式，整体WAR包发布才是完全之策。
